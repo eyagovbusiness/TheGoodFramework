@@ -276,6 +276,7 @@ internal sealed class LicensingService(
         }
         catch (Exception ex) {
             HeartbeatStatus = LicenseHeartbeatStatus.Failed;
+            logger.LogError("[LICENSE] Adding heartbeat failed. Exception type: {ExceptionType}", ex.GetType().Name);
             SetActivationFailureReason(LicenseActivationFailureReason.TransientNetworkError);
             ReportException(ex);
         }
@@ -466,6 +467,7 @@ internal sealed class LicensingService(
         }
         catch (Exception ex) {
             LastOpenSessionAttemptStatus = LicenseSessionStatus.OpenFailed;
+            logger.LogError("[LICENSE] Opening session failed. Exception type: {ExceptionType}", ex.GetType().Name);
             SetActivationFailureReason(LicenseActivationFailureReason.TransientNetworkError);
             ReportException(ex);
         }
