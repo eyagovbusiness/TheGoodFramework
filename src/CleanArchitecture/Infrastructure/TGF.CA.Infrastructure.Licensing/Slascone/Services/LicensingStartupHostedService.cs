@@ -122,7 +122,11 @@ internal sealed class LicensingStartupHostedService(
         var attempt = 0;
         var renewalAttempt = 0;
         DateTimeOffset? renewalExpiration = null;
-        DateTimeOffset? cachedRenewalTarget = null; // Preserve renewal target across refreshes when Session_created_date is absent
+        // Start of the current validity window. Renewal timing is measured over [windowStart, valid until], and only the first
+        // window of a session picked up as-is uses Session_created_date: the license server keeps that at the session's original
+        // start across renewals, so timing every renewal from it would eventually put each target in the past and renew in a
+        // tight loop.
+        DateTimeOffset? windowStart = null;
         while (!cancellationToken.IsCancellationRequested) {
             try {
                 await licensingService.AddHeartbeatAsync();
@@ -152,7 +156,8 @@ internal sealed class LicensingStartupHostedService(
                     await TryOpenSessionAsync(cancellationToken);
                     renewalAttempt = 0;
                     renewalExpiration = null;
-                    cachedRenewalTarget = null;
+                    // Opened just now: its window starts now, whatever creation date the server reports for a reused session.
+                    windowStart = IsSessionValid() ? DateTimeOffset.UtcNow : null;
                     // If reopen succeeded, don't apply backoff; otherwise apply it and retry
                     if (IsSessionValid()) {
                         attempt = 0;
@@ -164,21 +169,19 @@ internal sealed class LicensingStartupHostedService(
 
                 attempt = 0; // reset after success
                 if (renewalExpiration is null || session.Session_valid_until > renewalExpiration) {
+                    var observedAt = DateTimeOffset.UtcNow;
+                    // A session this loop has not opened or renewed yet (e.g. one picked up after a restart) is timed from its
+                    // own creation, so an old one is renewed right away; after that every new expiry starts a fresh window.
+                    windowStart = windowStart is null && session.Session_created_date is { } createdAt && createdAt < observedAt ? createdAt : observedAt;
                     renewalExpiration = session.Session_valid_until;
                     renewalAttempt = 0;
-                    cachedRenewalTarget = null; // Reset cached target when session expiration advances
                 }
 
                 var refreshInterval = TimeSpan.FromSeconds(slasconeOptions.Value.StartupOptions.LicenseRefreshIntervalSeconds);
                 var nowBeforeDelay = DateTimeOffset.UtcNow;
                 var (renewAt, delay) = renewalAttempt > 0
                     ? (nowBeforeDelay, TimeSpan.Zero)
-                    : CalculateRenewalTiming(session, nowBeforeDelay, refreshInterval, cachedRenewalTarget);
-
-                // Cache the renewal target to avoid recalculating with fresh 'now' when Session_created_date is absent
-                if (cachedRenewalTarget is null) {
-                    cachedRenewalTarget = renewAt;
-                }
+                    : CalculateRenewalTiming(session, windowStart ?? nowBeforeDelay, nowBeforeDelay, refreshInterval);
 
                 await DelaySafe(delay, cancellationToken);
 
@@ -192,22 +195,20 @@ internal sealed class LicensingStartupHostedService(
                     var renewedSession = licensingService.SessionInfo;
                     var now = DateTimeOffset.UtcNow;
                     if (renewedSession is not null && LicenseSessionValidity.IsValid(renewedSession, now)) {
-                        var expirationAdvanced = renewedSession.Session_valid_until > renewalExpiration;
-                        if (expirationAdvanced) {
+                        if (renewedSession.Session_valid_until > renewalExpiration) {
+                            // A renewal that moved the expiry forward succeeded: the next one is scheduled over the new window.
                             renewalExpiration = renewedSession.Session_valid_until;
                             renewalAttempt = 0;
-                            cachedRenewalTarget = null; // Reset cached target when expiration advances
-                        }
-                        // Apply retry backoff when expiration did not advance OR when it advanced but renewal is still immediately due.
-                        if (!expirationAdvanced || CalculateRenewalTiming(renewedSession, now, refreshInterval, cachedRenewalTarget).renewAt <= now) {
+                            windowStart = now;
+                        } else {
                             renewalAttempt = await ApplyRenewalRetry(renewedSession, now, renewalAttempt, cancellationToken);
-                            continue;
                         }
-                    } else {
-                        // Session invalid or renewal failed: apply retry backoff and loop will retry on next iteration
-                        renewalAttempt = await ApplyRenewalRetry(session, now, renewalAttempt, cancellationToken);
                         continue;
                     }
+
+                    // Session invalid or renewal failed: apply retry backoff and loop will retry on next iteration
+                    renewalAttempt = await ApplyRenewalRetry(session, now, renewalAttempt, cancellationToken);
+                    continue;
                 }
             }
             catch (TaskCanceledException) {
@@ -269,20 +270,17 @@ internal sealed class LicensingStartupHostedService(
         }
     }
 
-    /// <summary>Calculates renewal timing and delay.</summary>
-    internal static (DateTimeOffset renewAt, TimeSpan delay) CalculateRenewalTiming(SessionStatusDto session, DateTimeOffset now, TimeSpan refreshInterval, DateTimeOffset? cachedRenewalTarget = null) {
+    /// <summary>
+    /// Renews at <see cref="RenewalThreshold"/> of the validity window [<paramref name="windowStart"/>, valid until] and never waits longer
+    /// than <paramref name="refreshInterval"/>. After the first window the start is when the current expiry was learned, not the
+    /// session's creation date.
+    /// </summary>
+    internal static (DateTimeOffset renewAt, TimeSpan delay) CalculateRenewalTiming(SessionStatusDto session, DateTimeOffset windowStart, DateTimeOffset now, TimeSpan refreshInterval) {
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(refreshInterval, TimeSpan.Zero);
 
-        // Use cached renewal target if available to avoid recalculating with fresh 'now' when Session_created_date is absent
-        if (cachedRenewalTarget.HasValue) {
-            var cachedDelay = cachedRenewalTarget.Value - now;
-            return (cachedRenewalTarget.Value, cachedDelay < TimeSpan.Zero ? TimeSpan.Zero : cachedDelay < refreshInterval ? cachedDelay : refreshInterval);
-        }
-
         var validUntil = session.Session_valid_until ?? now;
-        var createdAt = session.Session_created_date ?? now;
-        var totalDuration = validUntil - createdAt;
-        var renewAt = createdAt + TimeSpan.FromTicks((long)(totalDuration.Ticks * RenewalThreshold));
+        var window = validUntil - windowStart;
+        var renewAt = windowStart + TimeSpan.FromTicks((long)(window.Ticks * RenewalThreshold));
         var delay = renewAt - now;
         return (renewAt, delay < TimeSpan.Zero ? TimeSpan.Zero : delay < refreshInterval ? delay : refreshInterval);
     }
