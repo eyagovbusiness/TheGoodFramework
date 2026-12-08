@@ -26,7 +26,7 @@ namespace TGF.CA.Presentation.Swagger {
         /// <description>Exclude private endpoints.</description>
         /// </item>
         /// <item>
-        /// <description>Inline enum schemas so nullable enum properties retain their type and nullability.</description>
+        /// <description>Wrap referenced schemas in allOf so nullable enum (and object) properties keep both their named schema and their nullability.</description>
         /// </item>
         /// </list>
         /// </summary>
@@ -46,8 +46,10 @@ namespace TGF.CA.Presentation.Swagger {
         #region Private
 
         private static SwaggerGenOptions ConfigureEnumSchemas(this SwaggerGenOptions aOptions) {
-            // OpenAPI 3.0 ignores nullable next to $ref; inline enums retain property-level nullability.
-            aOptions.UseInlineDefinitionsForEnums();
+            // OpenAPI 3.0 ignores nullable next to a bare $ref. Wrapping the reference in allOf lets nullable sit beside
+            // it, so enums stay named, reusable schemas (e.g. `PathVisibilitySchema`) and nullable ones still read as
+            // `PathVisibilitySchema | null` to client generators, instead of being inlined and losing their name.
+            aOptions.UseAllOfToExtendReferenceSchemas();
             return aOptions;
         }
 
