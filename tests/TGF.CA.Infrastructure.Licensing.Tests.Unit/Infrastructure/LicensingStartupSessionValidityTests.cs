@@ -40,7 +40,7 @@ public class LicensingStartupSessionValidityTests {
         var session = new SessionStatusDto { Session_created_date = created, Session_valid_until = created.AddSeconds(durationSeconds) };
         var refreshSeconds = new StartupOptions().LicenseRefreshIntervalSeconds;
         Assert.Equal(3600, refreshSeconds);
-        var (_, delay) = LicensingStartupHostedService.CalculateRenewalTiming(session, created.AddSeconds(elapsedSeconds), TimeSpan.FromSeconds(refreshSeconds));
+        var (_, delay) = LicensingStartupHostedService.CalculateRenewalTiming(session, created, created.AddSeconds(elapsedSeconds), TimeSpan.FromSeconds(refreshSeconds));
         Assert.Equal(TimeSpan.FromSeconds(expectedDelaySeconds), delay);
     }
 
@@ -135,7 +135,7 @@ public class LicensingStartupSessionValidityTests {
     [InlineData(LicenseSessionStatus.Opened, false)]
     [InlineData(LicenseSessionStatus.OpenFailed, false)]
     [InlineData(LicenseSessionStatus.OpenFailed, true)]
-    public async Task NonExtendingRenewals_BackOffExponentially_AndResetOnlyWhenExpirationAdvances(LicenseSessionStatus status, bool throws) {
+    public async Task NonExtendingRenewals_BackOffExponentially_UntilARenewalMovesTheExpiryForward(LicenseSessionStatus status, bool throws) {
         var licensing = new Mock<ILicensingService>();
         var now = DateTimeOffset.UtcNow;
         var session = new SessionStatusDto {
@@ -149,11 +149,9 @@ public class LicensingStartupSessionValidityTests {
         var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var calls = 0;
         licensing.Setup(service => service.OpenSessionAsync()).Callback(() => {
-            if (++calls == 3) session.Session_valid_until = now.AddSeconds(200);
-            if (calls == 4) {
-                session = new SessionStatusDto {
-                    Is_session_valid = true, Session_created_date = now, Session_valid_until = now.AddHours(1),
-                };
+            // The third renewal extends the expiry while the creation date stays old - that is a success, not "still due".
+            if (++calls == 3) {
+                session.Session_valid_until = DateTimeOffset.UtcNow.AddSeconds(200);
                 completed.TrySetResult();
             }
         }).Returns(() => throws && calls <= 2 ? Task.FromException(new HttpRequestException("Renewal failed")) : Task.CompletedTask);
@@ -172,7 +170,45 @@ public class LicensingStartupSessionValidityTests {
         }
         var delays = logger.Entries.Where(entry => entry.Message.Contains("Session renewal is still due"))
             .SelectMany(entry => entry.StructuredState.Where(value => value.StartsWith("Delay="))).ToArray();
-        Assert.Equal(new[] { "Delay=00:00:01", "Delay=00:00:02", "Delay=00:00:01" }, delays);
+        Assert.Equal(new[] { "Delay=00:00:01", "Delay=00:00:02" }, delays);
+    }
+
+    [Fact]
+    public async Task LongLivedSession_WhoseCreationDateNeverMoves_RenewsOncePerWindowInsteadOfInATightLoop() {
+        // SLASCONE keeps Session_created_date at the original open while each renewal grants now + session period. Timing the
+        // renewal from that creation date put every target in the past once the session was 4 periods old: renewal every 2 seconds.
+        var licensing = new Mock<ILicensingService>();
+        var created = DateTimeOffset.UtcNow.AddHours(-3);
+        var session = new SessionStatusDto { Is_session_valid = true, Session_created_date = created, Session_valid_until = DateTimeOffset.UtcNow.AddSeconds(2) };
+        licensing.SetupGet(service => service.ActivationStatus).Returns(LicenseActivationStatus.Activated);
+        licensing.SetupGet(service => service.HeartbeatStatus).Returns(LicenseHeartbeatStatus.Success);
+        licensing.SetupGet(service => service.LicenseInfo).Returns(new LicenseInfoDto { Is_license_valid = true });
+        licensing.SetupGet(service => service.SessionInfo).Returns(() => session);
+        licensing.SetupGet(service => service.LastOpenSessionAttemptStatus).Returns(LicenseSessionStatus.Opened);
+        var renewals = new List<DateTimeOffset>();
+        var twoRenewals = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        licensing.Setup(service => service.OpenSessionAsync()).Callback(() => {
+            renewals.Add(DateTimeOffset.UtcNow);
+            session = new SessionStatusDto { Is_session_valid = true, Session_created_date = created, Session_valid_until = DateTimeOffset.UtcNow.AddSeconds(2) };
+            if (renewals.Count == 2) twoRenewals.TrySetResult();
+        }).Returns(Task.CompletedTask);
+        var logger = new CapturingLogger<LicensingStartupHostedService>();
+        using var hosted = new LicensingStartupHostedService(licensing.Object, Options.Create(new SlasconeOptions {
+            ApiBaseUrl = "https://slascone.invalid", IsvId = Guid.Empty, ProductId = Guid.Empty,
+            StartupOptions = new StartupOptions { InitialBackoffSeconds = 1, MaxBackoffSeconds = 4 },
+        }), logger);
+        await hosted.StartAsync(CancellationToken.None);
+        try {
+            await twoRenewals.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await hosted.StopAsync(timeout.Token);
+        }
+
+        Assert.DoesNotContain(logger.Entries, entry => entry.Message.Contains("Session renewal is still due"));
+        // 80% of the 2-second window granted by the first renewal.
+        Assert.InRange(renewals[1] - renewals[0], TimeSpan.FromSeconds(1.4), TimeSpan.FromSeconds(2));
     }
 
     [Fact]
