@@ -368,7 +368,8 @@ public class LicensingServiceLastErrorTests {
             response.SetException(new HttpRequestException(SecretText));
         } else {
             response.SetResult(new ApiResponse<string> {
-                StatusCode = 409, Error = new ErrorResultObjects { Id = (int)SlasconeApiErrorCode.UNKNOWN_CLIENT },
+                StatusCode = 409,
+                Error = new ErrorResultObjects { Id = (int)SlasconeApiErrorCode.UNKNOWN_CLIENT },
             });
         }
         await heartbeat.WaitAsync(TimeSpan.FromSeconds(5));
@@ -407,7 +408,8 @@ public class LicensingServiceLastErrorTests {
         var (sut, provisioning) = await CreateCompliantSutAsync();
         provisioning.Setup(client => client.AddHeartbeatAsync(It.IsAny<AddHeartbeatDto>()))
             .ReturnsAsync(new ApiResponse<LicenseInfoDto> {
-                StatusCode = 400, Error = new ErrorResultObjects { Id = (int)SlasconeApiErrorCode.UNKNOWN_CLIENT },
+                StatusCode = 400,
+                Error = new ErrorResultObjects { Id = (int)SlasconeApiErrorCode.UNKNOWN_CLIENT },
             });
 
         await sut.AddHeartbeatAsync();
@@ -423,9 +425,14 @@ public class LicensingServiceLastErrorTests {
         provisioning.Setup(client => client.AddHeartbeatAsync(It.IsAny<AddHeartbeatDto>()))
             .ReturnsAsync(new ApiResponse<LicenseInfoDto> { StatusCode = 200, Result = LicenseSnapshot() });
         provisioning.Setup(client => client.OpenSessionAsync(It.IsAny<SessionRequestDto>()))
-            .ReturnsAsync(new ApiResponse<SessionStatusDto> { StatusCode = 200, Result = new SessionStatusDto {
-                Is_session_valid = true, Session_created_date = DateTimeOffset.UtcNow, Session_valid_until = DateTimeOffset.UtcNow.AddHours(1),
-            } });
+            .ReturnsAsync(new ApiResponse<SessionStatusDto> {
+                StatusCode = 200,
+                Result = new SessionStatusDto {
+                    Is_session_valid = true,
+                    Session_created_date = DateTimeOffset.UtcNow,
+                    Session_valid_until = DateTimeOffset.UtcNow.AddHours(1),
+                }
+            });
         await sut.AddHeartbeatAsync();
         await sut.OpenSessionAsync();
         Assert.Equal(LicenseComplianceStatus.Compliant, sut.Snapshot.ComplianceStatus);
@@ -473,13 +480,21 @@ public class LicensingServiceLastErrorTests {
         secrets.Setup(service => service.GetSecretFromConfigAsync(It.IsAny<string>())).ReturnsAsync(() => configuredKey);
         var (sut, provisioning) = CreateProvisioningSut(secrets.Object);
         provisioning.Setup(client => client.AddHeartbeatAsync(It.IsAny<AddHeartbeatDto>()))
-            .ReturnsAsync(() => new ApiResponse<LicenseInfoDto> { StatusCode = 200, Result = new LicenseInfoDto {
-                License_key = configuredKey, Is_license_valid = true,
-            } });
+            .ReturnsAsync(() => new ApiResponse<LicenseInfoDto> {
+                StatusCode = 200,
+                Result = new LicenseInfoDto {
+                    License_key = configuredKey,
+                    Is_license_valid = true,
+                }
+            });
         provisioning.Setup(client => client.OpenSessionAsync(It.IsAny<SessionRequestDto>()))
-            .ReturnsAsync(new ApiResponse<SessionStatusDto> { StatusCode = 200, Result = new SessionStatusDto {
-                Is_session_valid = true, Session_valid_until = DateTimeOffset.UtcNow.AddHours(1),
-            } });
+            .ReturnsAsync(new ApiResponse<SessionStatusDto> {
+                StatusCode = 200,
+                Result = new SessionStatusDto {
+                    Is_session_valid = true,
+                    Session_valid_until = DateTimeOffset.UtcNow.AddHours(1),
+                }
+            });
         await sut.AddHeartbeatAsync();
         await sut.OpenSessionAsync();
         Assert.Equal(LicenseComplianceStatus.Compliant, sut.Snapshot.ComplianceStatus);
@@ -505,9 +520,13 @@ public class LicensingServiceLastErrorTests {
             .ReturnsAsync(new ApiResponse<LicenseInfoDto> { StatusCode = 200, Result = LicenseSnapshot() });
         provisioning.Setup(client => client.OpenSessionAsync(It.IsAny<SessionRequestDto>()))
             .Callback(() => configuredKey = Guid.NewGuid().ToString())
-            .ReturnsAsync(new ApiResponse<SessionStatusDto> { StatusCode = 200, Result = new SessionStatusDto {
-                Is_session_valid = true, Session_valid_until = DateTimeOffset.UtcNow.AddHours(1),
-            } });
+            .ReturnsAsync(new ApiResponse<SessionStatusDto> {
+                StatusCode = 200,
+                Result = new SessionStatusDto {
+                    Is_session_valid = true,
+                    Session_valid_until = DateTimeOffset.UtcNow.AddHours(1),
+                }
+            });
         await sut.AddHeartbeatAsync();
 
         await sut.OpenSessionAsync();
