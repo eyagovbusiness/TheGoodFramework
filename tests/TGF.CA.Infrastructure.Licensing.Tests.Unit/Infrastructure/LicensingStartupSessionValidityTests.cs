@@ -1,8 +1,8 @@
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Moq;
 using Slascone.Client;
 using TGF.CA.Infrastructure.Licensing;
@@ -97,7 +97,9 @@ public class LicensingStartupSessionValidityTests {
         var licensing = new Mock<ILicensingService>();
         var now = DateTimeOffset.UtcNow;
         var session = new SessionStatusDto {
-            Is_session_valid = true, Session_created_date = now.AddMinutes(-10), Session_valid_until = now.AddSeconds(1),
+            Is_session_valid = true,
+            Session_created_date = now.AddMinutes(-10),
+            Session_valid_until = now.AddSeconds(1),
         };
         licensing.SetupGet(service => service.ActivationStatus).Returns(LicenseActivationStatus.Activated);
         licensing.SetupGet(service => service.HeartbeatStatus).Returns(LicenseHeartbeatStatus.Success);
@@ -111,13 +113,17 @@ public class LicensingStartupSessionValidityTests {
         licensing.Setup(service => service.OpenSessionAsync()).Callback(() => {
             var created = DateTimeOffset.UtcNow;
             session = new SessionStatusDto {
-                Is_session_valid = true, Session_created_date = created, Session_valid_until = created.AddSeconds(5),
+                Is_session_valid = true,
+                Session_created_date = created,
+                Session_valid_until = created.AddSeconds(5),
             };
             renewed = true;
         }).Returns(Task.CompletedTask);
         var logger = new CapturingLogger<LicensingStartupHostedService>();
         using var hosted = new LicensingStartupHostedService(licensing.Object, Options.Create(new SlasconeOptions {
-            ApiBaseUrl = "https://slascone.invalid", IsvId = Guid.Empty, ProductId = Guid.Empty,
+            ApiBaseUrl = "https://slascone.invalid",
+            IsvId = Guid.Empty,
+            ProductId = Guid.Empty,
             StartupOptions = new StartupOptions { LicenseRefreshIntervalSeconds = 1, InitialBackoffSeconds = 30 },
         }), logger);
         await hosted.StartAsync(CancellationToken.None);
@@ -139,7 +145,9 @@ public class LicensingStartupSessionValidityTests {
         var licensing = new Mock<ILicensingService>();
         var now = DateTimeOffset.UtcNow;
         var session = new SessionStatusDto {
-            Is_session_valid = true, Session_created_date = now.AddSeconds(-1000), Session_valid_until = now.AddSeconds(100),
+            Is_session_valid = true,
+            Session_created_date = now.AddSeconds(-1000),
+            Session_valid_until = now.AddSeconds(100),
         };
         licensing.SetupGet(service => service.ActivationStatus).Returns(LicenseActivationStatus.Activated);
         licensing.SetupGet(service => service.HeartbeatStatus).Returns(LicenseHeartbeatStatus.Success);
@@ -157,7 +165,9 @@ public class LicensingStartupSessionValidityTests {
         }).Returns(() => throws && calls <= 2 ? Task.FromException(new HttpRequestException("Renewal failed")) : Task.CompletedTask);
         var logger = new CapturingLogger<LicensingStartupHostedService>();
         using var hosted = new LicensingStartupHostedService(licensing.Object, Options.Create(new SlasconeOptions {
-            ApiBaseUrl = "https://slascone.invalid", IsvId = Guid.Empty, ProductId = Guid.Empty,
+            ApiBaseUrl = "https://slascone.invalid",
+            IsvId = Guid.Empty,
+            ProductId = Guid.Empty,
             StartupOptions = new StartupOptions { InitialBackoffSeconds = 1, MaxBackoffSeconds = 4 },
         }), logger);
         await hosted.StartAsync(CancellationToken.None);
@@ -194,7 +204,9 @@ public class LicensingStartupSessionValidityTests {
         }).Returns(Task.CompletedTask);
         var logger = new CapturingLogger<LicensingStartupHostedService>();
         using var hosted = new LicensingStartupHostedService(licensing.Object, Options.Create(new SlasconeOptions {
-            ApiBaseUrl = "https://slascone.invalid", IsvId = Guid.Empty, ProductId = Guid.Empty,
+            ApiBaseUrl = "https://slascone.invalid",
+            IsvId = Guid.Empty,
+            ProductId = Guid.Empty,
             StartupOptions = new StartupOptions { InitialBackoffSeconds = 1, MaxBackoffSeconds = 4 },
         }), logger);
         await hosted.StartAsync(CancellationToken.None);
@@ -216,7 +228,9 @@ public class LicensingStartupSessionValidityTests {
         var licensing = new Mock<ILicensingService>();
         var now = DateTimeOffset.UtcNow;
         var session = new SessionStatusDto {
-            Is_session_valid = true, Session_created_date = now.AddSeconds(-1000), Session_valid_until = now.AddSeconds(100),
+            Is_session_valid = true,
+            Session_created_date = now.AddSeconds(-1000),
+            Session_valid_until = now.AddSeconds(100),
         };
         licensing.SetupGet(service => service.ActivationStatus).Returns(LicenseActivationStatus.Activated);
         licensing.SetupGet(service => service.HeartbeatStatus).Returns(LicenseHeartbeatStatus.Success);
@@ -228,14 +242,18 @@ public class LicensingStartupSessionValidityTests {
             session.Session_created_date = null;
             if (++calls == 3) {
                 session = new SessionStatusDto {
-                    Is_session_valid = true, Session_created_date = now, Session_valid_until = now.AddHours(1),
+                    Is_session_valid = true,
+                    Session_created_date = now,
+                    Session_valid_until = now.AddHours(1),
                 };
                 completed.TrySetResult();
             }
         }).Returns(Task.CompletedTask);
         var logger = new CapturingLogger<LicensingStartupHostedService>();
         using var hosted = new LicensingStartupHostedService(licensing.Object, Options.Create(new SlasconeOptions {
-            ApiBaseUrl = "https://slascone.invalid", IsvId = Guid.Empty, ProductId = Guid.Empty,
+            ApiBaseUrl = "https://slascone.invalid",
+            IsvId = Guid.Empty,
+            ProductId = Guid.Empty,
             StartupOptions = new StartupOptions { InitialBackoffSeconds = 1, MaxBackoffSeconds = 4 },
         }), logger);
         await hosted.StartAsync(CancellationToken.None);
@@ -299,7 +317,9 @@ public class LicensingStartupSessionValidityTests {
         licensing.SetupGet(service => service.HeartbeatStatus).Returns(LicenseHeartbeatStatus.Success);
         licensing.SetupGet(service => service.LicenseInfo).Returns(new LicenseInfoDto { Is_license_valid = true });
         licensing.SetupGet(service => service.SessionInfo).Returns(new SessionStatusDto {
-            Is_session_valid = true, Session_created_date = DateTimeOffset.UtcNow, Session_valid_until = DateTimeOffset.UtcNow.AddHours(1),
+            Is_session_valid = true,
+            Session_created_date = DateTimeOffset.UtcNow,
+            Session_valid_until = DateTimeOffset.UtcNow.AddHours(1),
         });
         var refreshed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var calls = 0;
@@ -327,7 +347,9 @@ public class LicensingStartupSessionValidityTests {
         licensing.SetupGet(service => service.HeartbeatStatus).Returns(LicenseHeartbeatStatus.Success);
         licensing.SetupGet(service => service.LicenseInfo).Returns(new LicenseInfoDto { Is_license_valid = true });
         licensing.SetupGet(service => service.SessionInfo).Returns(new SessionStatusDto {
-            Is_session_valid = true, Session_created_date = DateTimeOffset.UtcNow, Session_valid_until = DateTimeOffset.UtcNow.AddHours(1),
+            Is_session_valid = true,
+            Session_created_date = DateTimeOffset.UtcNow,
+            Session_valid_until = DateTimeOffset.UtcNow.AddHours(1),
         });
         var maintaining = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var calls = 0;
@@ -336,7 +358,9 @@ public class LicensingStartupSessionValidityTests {
         }).Returns(Task.CompletedTask);
         licensing.SetupGet(service => service.LastOpenSessionAttemptStatus).Returns(LicenseSessionStatus.Closed);
         using var hosted = new LicensingStartupHostedService(licensing.Object, Options.Create(new SlasconeOptions {
-            ApiBaseUrl = "https://slascone.invalid", IsvId = Guid.Empty, ProductId = Guid.Empty,
+            ApiBaseUrl = "https://slascone.invalid",
+            IsvId = Guid.Empty,
+            ProductId = Guid.Empty,
         }), NullLogger<LicensingStartupHostedService>.Instance);
         licensing.Setup(service => service.CloseSessionAsync(It.IsAny<CancellationToken>())).Callback(() => Assert.True(hosted.ExecuteTask!.IsCompleted)).Returns(Task.CompletedTask);
         await hosted.StartAsync(CancellationToken.None);
@@ -353,7 +377,9 @@ public class LicensingStartupSessionValidityTests {
 
     private static LicensingStartupHostedService CreateHosted(ILicensingService licensing, int refreshSeconds = 3600)
         => new(licensing, Options.Create(new SlasconeOptions {
-            ApiBaseUrl = "https://slascone.invalid", IsvId = Guid.Empty, ProductId = Guid.Empty,
+            ApiBaseUrl = "https://slascone.invalid",
+            IsvId = Guid.Empty,
+            ProductId = Guid.Empty,
             StartupOptions = new StartupOptions { LicenseRefreshIntervalSeconds = refreshSeconds },
         }), NullLogger<LicensingStartupHostedService>.Instance, _ => Task.CompletedTask);
 
@@ -382,7 +408,9 @@ public class LicensingStartupSessionValidityTests {
         licensing.SetupGet(service => service.LastOpenSessionAttemptStatus).Returns(LicenseSessionStatus.Closed);
         using var hosted = new LicensingStartupHostedService(
             licensing.Object, Options.Create(new SlasconeOptions {
-                ApiBaseUrl = "https://slascone.invalid", IsvId = Guid.Empty, ProductId = Guid.Empty,
+                ApiBaseUrl = "https://slascone.invalid",
+                IsvId = Guid.Empty,
+                ProductId = Guid.Empty,
             }),
             NullLogger<LicensingStartupHostedService>.Instance,
             _ => Task.CompletedTask);
@@ -435,7 +463,9 @@ public class LicensingStartupSessionValidityTests {
         var logger = new CapturingLogger<LicensingStartupHostedService>();
         using var hosted = new LicensingStartupHostedService(
             licensing.Object, Options.Create(new SlasconeOptions {
-                ApiBaseUrl = "https://slascone.invalid", IsvId = Guid.Empty, ProductId = Guid.Empty,
+                ApiBaseUrl = "https://slascone.invalid",
+                IsvId = Guid.Empty,
+                ProductId = Guid.Empty,
                 StartupOptions = new StartupOptions { InitialBackoffSeconds = 1, MaxBackoffSeconds = 4 },
             }),
             logger);
