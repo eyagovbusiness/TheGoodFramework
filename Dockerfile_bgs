@@ -2,7 +2,7 @@ ARG BUILD_CONFIGURATION=Release
 # Canonical Alpine base image: the single authoritative pin, updated only by review.
 # An override supplied via the ALPINE_BASE_IMAGE build argument is validated by
 # scripts/validate_bgs_alpine_base_image.sh before any build.
-ARG ALPINE_BASE_IMAGE=omicsflowinternal.azurecr.io/base-images/alpine@sha256:6eba680956c90fcba028e490ce4cfdcc97ba2c8647b4131372aa021830ae1e46
+ARG ALPINE_BASE_IMAGE=omicsflowinternal.azurecr.io/base-images/alpine@sha256:a09a14f1073170bbb07444ca51ff172dda7bf9a67bbbb2f0da89f1a3392ab9b7
 
 FROM ${ALPINE_BASE_IMAGE} AS base
 # BUILD IMAGE
